@@ -79,11 +79,32 @@
 
 <!-- 実装に取り組んだ場合だけ書きます。 -->
 
-- 変更したところと理由：
+- 変更したところと理由：モデル変更時に Terraform の差分がどのように表示されるか確認するため、
+model_id を nova-lite から nova-micro に変更した。
 - plan の差分（最後の行と、変わるリソース）：
-- 変更の前後の結果（同じ質問での違い）：
-- 戻し方（実際に戻した場合はその結果）：
+Outputs:
 
+api_gateway_url = "https://ecl67jhsvd.execute-api.us-east-1.amazonaws.com/prod/"
+aws_account_id = "521713274418"
+aws_region = "us-east-1"
+chat_api_endpoint = "https://ecl67jhsvd.execute-api.us-east-1.amazonaws.com/prod/chat"
+chat_lambda_function_name = "simplechat-chat"
+cloudfront_distribution_id = "E4UGJRE3OB8L7"
+cloudfront_url = "https://d2ho3e8a6qsw5t.cloudfront.net"
+model_id = "us.amazon.nova-micro-v1:0"
+user_pool_client_id = "5s1pmk490our75b0a8lbal7ebq"
+user_pool_id = "us-east-1_XTECrlRAO"
+website_bucket_name = "simplechat-web-70b5a88ab50ec4b98d1f976364"
+- 変更の前後の結果（同じ質問での違い）：
+変更前：
+桃太郎は日本の民話に登場する英雄で、悪い鬼を退治するために旅に出る。桃から生まれた少年で、犬・猿・雉という動物の友人たちと共に、鬼退治に挑む。最後には鬼たちを倒し、平和を取り戻すとともに、農民の生活を豊かにした。
+
+
+変更後：
+桃太郎は、日本の民話に登場する英雄です。彼は桃から生まれ、悪 spirits（鬼たち）が支配する鬼ヶ島を征伐するために旅に出ます。そこで出会った猿、犬、キジの仲間たちと協力して鬼たちを倒し、平和を取り戻します。
+
+- 戻し方（実際に戻した場合はその結果）：
+桃太郎は日本の民話に登場する英雄で、悪い鬼を退治するために旅に出る。桃から生まれた少年で、犬・猿・雉という動物の友人たちと共に、鬼退治に挑む。最後には鬼たちを倒し、平和を取り戻すとともに、農民の生活を豊かにした。
 ### 発展1 の記録
 
 <!-- 発展1 に取り組んだ場合だけ書きます。API キーは書きません。 -->
