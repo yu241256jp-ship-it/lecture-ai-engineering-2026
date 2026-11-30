@@ -5,6 +5,10 @@ locals {
   chat_function_name = "${var.project_name}-chat"
 }
 
+data "aws_secretsmanager_secret" "gemini_api_key" {
+  name = "simplechat/gemini-api-key"
+}
+
 # Lambda が引き受ける実行ロール
 data "aws_iam_policy_document" "lambda_assume_role" {
   statement {
@@ -36,6 +40,15 @@ data "aws_iam_policy_document" "chat_lambda_bedrock" {
       "bedrock:InvokeModelWithResponseStream",
     ]
     resources = ["*"]
+  }
+
+  statement {
+    actions = [
+      "secretsmanager:GetSecretValue"
+    ]
+    resources = [
+      data.aws_secretsmanager_secret.gemini_api_key.arn
+    ]
   }
 
   # 共有の Bedrock のロールを引き受ける権限（第 7 回の授業のための一時的な仕組み）
@@ -73,6 +86,8 @@ resource "aws_lambda_function" "chat" {
   function_name = local.chat_function_name
   role          = aws_iam_role.chat_lambda.arn
 
+  publish = true
+
   runtime     = "python3.14"
   handler     = "index.lambda_handler"
   timeout     = var.lambda_timeout_seconds
@@ -85,6 +100,7 @@ resource "aws_lambda_function" "chat" {
     variables = {
       MODEL_ID                = var.model_id
       SHARED_BEDROCK_ROLE_ARN = var.shared_bedrock_role_arn
+      GEMINI_SECRET_ARN       = data.aws_secretsmanager_secret.gemini_api_key.arn
     }
   }
 

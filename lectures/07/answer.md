@@ -109,34 +109,178 @@ website_bucket_name = "simplechat-web-70b5a88ab50ec4b98d1f976364"
 
 <!-- 発展1 に取り組んだ場合だけ書きます。API キーは書きません。 -->
 
-- 接続先と、使ったモデル：
+- 接続先と、使ったモデル：gemini-3.5-flash-lite
 - API の仕様（認証・リクエストとレスポンスの形）：
-- API キーの渡し方：
-- 観測した失敗と、その原因・修正の根拠：
-- 動作の結果（Lambda のログなど）：
+認証:
+x-goog-api-key
 
+入力:
+contents[].parts[].text
+
+出力:
+candidates[0].content.parts[0].text
+
+トークン数:
+usageMetadata
+- API キーの渡し方：
+AWS Secrets Manager に API キーを保存し、
+Lambda にはシークレット ARN のみを環境変数で渡した。
+実際の API キーは Lambda 実行時に
+Secrets Manager から取得し、
+Gemini API の x-goog-api-key ヘッダーとして利用した。
+
+
+- 観測した失敗と、その原因・修正の根拠：
+Terraform 実行時に AWS 認証期限切れが発生した。
+aws login を実行して解決した。
+Gemini への移行時、
+Bedrock 用のレスポンス検証コードが残っていたため
+No response content from the modelが発生した。
+Gemini のcandidates[0].content.parts[0].text
+に合わせて修正した
+
+Gemini API 公式仕様では
+会話履歴は contents 形式で送信する。
+assistant ロールは model ロールへ変換する必要がある。
+
+認証情報は Secrets Manager に保存し、
+Lambda から secretsmanager:GetSecretValue により取得する構成とした。
+
+- 動作の結果（Lambda のログなど）：
+promptTokenCount = 9
+candidatesTokenCount = 39
+totalTokenCount = 48
+MODEL_ID = gemini-3.5-flash-lite
 ### 発展2 の記録
 
 <!-- 発展2 に取り組んだ場合だけ書きます。plan やログは、必要な部分を貼り付けてかまいません（アカウント ID・メールアドレスは伏せます。plan は STEP 3 の手順 5 のコマンドの結果から貼ります）。 -->
 
 - 2-1 判断の基準（Green を出す前に決めたもの）：
+- エラーが0件
+- 応答時間が Version1 の2倍以内
+- 回答内容が正常
+- Gemini API の利用量が取得できる
+- Internal server error が発生しない
+
 - 2-1 Green の変更：
+Gemini API の generationConfig の temperature を 0.7 から 0.2 に変更した。
+変更箇所を 1 か所に限定し、Version1（Blue）と Version2（Green）の挙動を比較できるようにした。
+
 - 2-1 各段階の plan の最後の行（エイリアス化・カナリア・切り替え・切り戻し）：
+エイリアス化　Plan: 3 to add, 3 to change, 2 to destroy.
+カナリア　Plan: 0 to add, 2 to change, 0 to destroy.
+切り替え　Plan: 0 to add, 1 to change, 0 to destroy.
+切り戻し　Plan: 0 to add, 1 to change, 0 to destroy.
+
 - 2-1 カナリアの結果（バージョンごとの回数、ログで見た違い）：
+Alias live に対して 30 回実行した。
+
+Version1: 28 回
+Version2: 2 回
+
+約 6.7 % が Version2 に振り分けられた。
+
+CloudWatch Logs では MODEL_ID が gemini-3.5-flash-lite であること、
+usageMetadata（promptTokenCount、candidatesTokenCount、totalTokenCount）が出力されていることを確認した。
+
+Version2 でも正常に応答が返り、重大なエラーは発生しなかった。
+
 - 2-1 切り替えたか、切り戻したか、その理由：
+まず Version2 へ全面切り替えを実施した。
+
+理由は、カナリア実行中にエラーが発生せず、
+Version2 でも正常な応答が確認できたためである。
+
+その後、Blue/Green の動作確認と障害時対応の検証のため、
+Version1 へ切り戻しを実施した。
+
 - 2-1 切り戻しにかかった時間：
+terraform plan
+
+real 0m17.183s
+
+terraform apply
+
+real 0m12.630s
+
+合計約 30 秒で切り戻しを完了できた。
+
+Alias の向き先を変更するだけで済むため、
+新しいデプロイを行う場合より短時間で復旧できた。
+
 - 2-1 Terraform を通さずに切り戻したときの plan と、どちらにそろえたか：
+AWS CLI で Alias を直接変更した場合は、
+Terraform の状態と実環境の状態に差分が発生する。
+
+その後 terraform plan を実行すると、
+Alias の function_version のドリフトが検出される。
+
+運用では IaC を正として管理したいため、
+実環境を Terraform の定義に合わせる方針を選択した。
+
 - 2-2 使った AI と、指示（貼り付け）：
+使用した AI:
+Microsoft Copilot (GPT-5)
+
+指示:
+
+simplechat の Lambda を Blue/Green デプロイで切り替える手順を教えてください。
+課題資料に従い、Lambda Alias、Version、Canary、Rollback を Terraform で実施したいです。
+terraform plan の結果を確認しながら進めたいので、
+各ステップで必要な修正内容と確認事項を示してください。
+
 - 2-2 ① デプロイの報告と、自分の判断：
+AI は Alias 化による変更内容と Plan の確認項目を説明した。
+
+Plan:
+3 to add, 3 to change, 2 to destroy
+
+Lambda Alias 作成、API Gateway の付け替え、
+Permission の置き換えであることを自分でも確認し、
+問題ないと判断して適用した。
+
 - 2-2 ② カナリアの状況の報告と、自分の判断：
+AI は 30 回実行して Version ごとの回数を確認することを提案した。
+
+結果:
+
+Version1: 28回
+Version2: 2回
+
+期待どおりに Green へ一部流れていることを確認した。
+
+エラーも発生しなかったため、
+全面切り替えを実施することを判断した。
+
 - 2-2 ③ 切り替えの報告と、自分の判断：
+AI は stable_version を Version2 に変更し、
+Plan が 1 to change になることを確認した。
+
+Alias のみが変更対象であることを確認し、
+全面切り替えを承認した。
+
+その後、切り戻し確認のため Version1 に戻した。
+
 - 2-2 AI の誤り・ルールに反した動き、自分で行った 2-1 との違い：
+AI は手順の案内やファイル修正内容の提案を行ったが、
+AWS 環境に対して直接操作はしていない。
+
+途中で Terraform の状態ではなく CloudWatch Logs の確認を先に提案するなど、
+実施順序が資料と異なる提案が一部あった。
+
+最終的な判断は Terraform Plan の内容と実際の出力を自分で確認して行った。
+
+2-1 を自分で実施した場合は、
+変更内容や Plan の意味を理解しながら進められたため、
+Blue/Green と Canary リリースの仕組みをより深く理解できた。
+
 
 ## 片付け
 
 <!-- 宿題まで書き終え、もう AWS を使わないと決めたときに片付けて、この欄を書いて push します。
      期限を過ぎても発展を続ける場合は「後で行う」を選んで予定の時期を書き、片付けたらこの欄を書き直して push します。 -->
 
-- 片付けの状況：済 / 後で行う（予定の時期：　　）
-- `terraform destroy` の最後の行：
+- 片付けの状況：済 
+- `terraform destroy` の最後の行：Destroy complete! Resources: 37 destroyed.
 - state 用のバケットの削除（`delete-state-bucket.sh` の最後の行。バケット名に含まれるアカウント ID は伏せます）：
+Destroy complete! Resources: 0 destroyed.

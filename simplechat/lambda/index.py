@@ -2,6 +2,7 @@
 import json
 import os
 import boto3
+import urllib.request
 import re  # 正規表現モジュールをインポート
 from datetime import datetime, timedelta, timezone
 from botocore.config import Config
@@ -22,6 +23,23 @@ bedrock_region = None
 
 # モデルID
 MODEL_ID = os.environ.get("MODEL_ID", "us.amazon.nova-lite-v1:0")
+GEMINI_SECRET_ARN = os.environ.get("GEMINI_SECRET_ARN", "")
+gemini_api_key = None
+
+
+def get_gemini_api_key():
+    global gemini_api_key
+
+    if gemini_api_key is None:
+        secrets_client = boto3.client("secretsmanager")
+
+        response = secrets_client.get_secret_value(
+            SecretId=GEMINI_SECRET_ARN
+        )
+
+        gemini_api_key = response["SecretString"]
+
+    return gemini_api_key
 
 # ------------------------------------------------------------
 # 共有の Bedrock への切り替え
@@ -70,19 +88,43 @@ def get_shared_bedrock_client():
     return shared_bedrock_client
 
 
-def invoke_bedrock(**kwargs):
-    # まず自分のアカウントの Bedrock を呼び、使えないときだけ共有のほうに切り替える
-    global use_shared_bedrock
-    if not use_shared_bedrock:
-        try:
-            return bedrock_client.invoke_model(**kwargs)
-        except ClientError as error:
-            if not SHARED_BEDROCK_ROLE_ARN or not cannot_use_own_bedrock(error):
-                raise
-            print("This account cannot use Bedrock yet:", error.response["Error"]["Code"])
-            print("Switching to the shared Bedrock role (temporary, for lecture 7):", SHARED_BEDROCK_ROLE_ARN)
-            use_shared_bedrock = True
-    return get_shared_bedrock_client().invoke_model(**kwargs)
+#def invoke_bedrock(**kwargs):
+#    # まず自分のアカウントの Bedrock を呼び、使えないときだけ共有のほうに切り替える
+#    global use_shared_bedrock
+#    if not use_shared_bedrock:
+#        try:
+#            return bedrock_client.invoke_model(**kwargs)
+#        except ClientError as error:
+#            if not SHARED_BEDROCK_ROLE_ARN or not cannot_use_own_bedrock(error):
+#                raise
+#            print("This account cannot use Bedrock yet:", error.response["Error"]["Code"])
+#            print("Switching to the shared Bedrock role (temporary, for lecture 7):", SHARED_BEDROCK_ROLE_ARN)
+#            use_shared_bedrock = True
+#    return get_shared_bedrock_client().invoke_model(**kwargs)
+
+def invoke_gemini(contents):
+
+    api_key = get_gemini_api_key()
+
+    payload = {
+        "contents": contents,
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": 512
+        }
+    }
+
+    req = urllib.request.Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL_ID}:generateContent",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "x-goog-api-key": api_key
+        }
+    )
+
+    with urllib.request.urlopen(req) as response:
+        return json.loads(response.read().decode("utf-8"))
 
 # 1 回のリクエストで受け付ける量の上限（Bedrock の料金が増えすぎないようにする）
 MAX_MESSAGE_CHARS = 4000     # 1 つのメッセージの文字数
@@ -203,22 +245,52 @@ def lambda_handler(event, context):
         print("Calling Bedrock invoke_model API with payload:", json.dumps(request_payload, ensure_ascii=False))
 
         # invoke_model APIを呼び出し（自分のアカウントで使えないときは、共有の Bedrock を使う）
-        response = invoke_bedrock(
-            modelId=MODEL_ID,
-            body=json.dumps(request_payload),
-            contentType="application/json"
-        )
+        #response = invoke_bedrock(
+        #    modelId=MODEL_ID,
+        #    body=json.dumps(request_payload),
+        #    contentType="application/json"
+        #)
 
         # レスポンスを解析
-        response_body = json.loads(response['body'].read())
-        print("Bedrock response:", json.dumps(response_body, default=str, ensure_ascii=False))
+        #response_body = json.loads(response['body'].read())
+        #print("Bedrock response:", json.dumps(response_body, default=str, ensure_ascii=False))
 
+        gemini_contents = []
+
+        for msg in messages:
+
+            role = msg["role"]
+
+            if role == "assistant":
+                role = "model"
+
+        gemini_contents.append({
+           "role": role,
+           "parts": [
+                {
+                    "text": msg["content"]
+                }
+            ]
+        })
+
+        response_body = invoke_gemini(gemini_contents)
+        print(
+            "Gemini usage:",
+            json.dumps(
+                response_body.get("usageMetadata", {}),
+                ensure_ascii=False
+            )
+        )
         # 応答の検証
-        if not response_body.get('output') or not response_body['output'].get('message') or not response_body['output']['message'].get('content'):
-            raise Exception("No response content from the model")
-
+        #if not response_body.get('output') or not response_body['output'].get('message') or not response_body['output']['message'].get('content'):
+        #    raise Exception("No response content from the model")
+        if (
+            "candidates" not in response_body
+            or len(response_body["candidates"]) == 0
+        ):
+            raise Exception("No Gemini response")
         # アシスタントの応答を取得
-        assistant_response = response_body['output']['message']['content'][0]['text']
+        assistant_response = response_body["candidates"][0]["content"]["parts"][0]["text"]
 
         # アシスタントの応答を会話履歴に追加
         messages.append({
