@@ -20,18 +20,32 @@
 
 ## 宿題
 
-- 取り組んだレベル：基礎
+- 取り組んだレベル：発展
 
 - やったこと：
-  - GitHub Actionsで第8回の品質ゲートを実行した。
-  - Pull Requestで品質ゲートが自動実行されることを確認した。
-  - `gate.yml`の実行結果と警告内容を確認した。
+
+- `lectures/08/gate.yml`を`.github/workflows/gate.yml`として配置した。
+- GitHub ActionsのRepository secretsに`GEMINI_API_KEY`を登録した。
+- `lec08`から`lec08-gate-test`ブランチを作成した。
+- `app/agent.py`から、回答へ「第N回・PDF p.N」の形式で出典を付ける指示を意図的に削除した。
+- `lec08-gate-test`から`lec08`へのPull Requestを作成し、品質ゲートを自動実行した。
+- 品質ゲートが不合格になることを確認した後、削除した出典指示を元に戻した。
+- 同じPull Requestで品質ゲートが合格へ変わることを確認した。
 
 - 結果：
-  - GitHub Actionsの`gate`ジョブは正常終了し、ステータスは`Success`になった。
-  - `GEMINI_API_KEY`がGitHub ActionsのSecretsに登録されていないため、段階1は実行されなかった。
-  - 警告は表示されたが、品質ゲート全体は合格した。
+
+- 出典指示を削除した状態では、段階0の通常テストは`28 passed`で合格した。
+- 段階1では3件の退行ケースがすべて不合格になった。
+- 3件とも「出典」と「根拠の回」のルールが不合格になった。
+- 退行ケースの合格率は`0.00`、出典付与率は`0.00`となり、GitHub Actionsは終了コード`1`の`Failure`になった。
+- 出典指示を元に戻した後は、段階0と段階1がともに合格し、GitHub Actionsは`Success`になった。
+- APIキー未登録時のお知らせがスキップされたことから、Repository secretの`GEMINI_API_KEY`を使って段階1が実行されたことも確認した。
+- 以上から、通常テストだけでは検出できない回答品質の低下を、Pull Requestの段階で自動検出できることを確認した。
 
 - 気づき・疑問：
-  - APIキーがない環境でも、実行可能な段階だけで品質ゲートを確認できることが分かった。
-  - 段階1も実行する場合の、`GEMINI_API_KEY`の安全な登録方法を確認したい。
+
+- 通常テストが合格していても、生成AIの回答品質が維持されているとは限らない。
+- GitHub Actionsで品質ゲートを実行すると、出典指示を削除するような品質低下をPull Requestの段階で止められる。
+- `GEMINI_API_KEY`が未登録の場合は段階1が省略されるため、段階1の確認にはActions用のRepository secretが必要である。
+- 変更する側が`.github/workflows/`や`data/eval/`を自由に変更できると、品質ゲートを回避できる可能性がある。
+- 実運用ではGitHubのブランチ保護ルールを設定し、`.github/workflows/`や`data/eval/`の変更にCODEOWNERSの承認を必須にする必要があると考えた。
